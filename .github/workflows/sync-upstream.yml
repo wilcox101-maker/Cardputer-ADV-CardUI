@@ -1,8 +1,10 @@
-# Keeps this fork current with bmorcelli/Launcher.
+# Keeps this fork current with bmorcelli/Launcher for NON-UI changes.
 # The fork has no shared git history with upstream, so each run applies the
 # upstream diff since the commit recorded in .upstream-sync as a three-way patch,
-# then opens a pull request. Upstream workflows stay out (.github), and upstream
-# README changes go to README-Launcher.md. On a conflict it opens an issue instead.
+# then opens a pull request. UI paths (CardUI's territory, see UPSTREAM-SYNC.md)
+# are held: listed in the PR and the log, not applied. Upstream workflows stay out
+# (.github); upstream README changes go to README-Launcher.md. On a conflict it
+# opens an issue instead.
 name: Sync upstream Launcher
 
 on:
@@ -60,7 +62,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "sync/upstream-${{ steps.check.outputs.short }}"
-          git diff --binary "$base" "$head" -- . ':(exclude).github' ':(exclude)README.md' > /tmp/up.patch
+          UI=(':(exclude)src/display.*' ':(exclude)src/main.cpp' ':(exclude)src/cardui*' ':(exclude)webUi' ':(exclude)assets' ':(exclude)support_files/BootImagePNGMaker.py' ':(exclude)support_files/*.TTF')
+          UIP=('src/display.*' 'src/main.cpp' 'src/cardui*' 'webUi' 'assets' 'support_files/BootImagePNGMaker.py' 'support_files/*.TTF')
+          git diff --binary "$base" "$head" -- . ':(exclude).github' ':(exclude)README.md' "${UI[@]}" > /tmp/up.patch
+          git diff --name-only "$base" "$head" -- "${UIP[@]}" > /tmp/held.txt
+          git log --format='- `%h` %s' "$base..$head" -- "${UIP[@]}" > /tmp/held-commits.txt
           git diff "$base" "$head" -- README.md | sed 's#a/README.md#a/README-Launcher.md#; s#b/README.md#b/README-Launcher.md#' > /tmp/readme.patch
           ok=true
           [ -s /tmp/up.patch ] && { git apply -3 --index /tmp/up.patch || ok=false; }
@@ -69,8 +75,19 @@ jobs:
             echo "conflict=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "$head" > .upstream-sync
-          git add .upstream-sync
-          git log --oneline "$base..$head" > /tmp/commits.txt
+          git log --format='- `%h` %s' "$base..$head" > /tmp/commits.txt
+          {
+            echo
+            echo "## $(date -u +%F): ${base:0:7} → ${head:0:7}, automatic, non-UI only"
+            echo "Upstream commits:"
+            cat /tmp/commits.txt
+            if [ -s /tmp/held.txt ]; then
+              echo
+              echo "Held UI-path changes (not applied, review by hand):"
+              sed 's/^/- `/; s/$/`/' /tmp/held.txt
+            fi
+          } >> UPSTREAM-SYNC.md
+          git add .upstream-sync UPSTREAM-SYNC.md
           git commit -m "Sync with upstream Launcher ${head:0:7}" -m "Applies bmorcelli/Launcher ${base:0:7}..${head:0:7}."
           git push -u origin HEAD
           echo "conflict=false" >> "$GITHUB_OUTPUT"
@@ -83,12 +100,20 @@ jobs:
           {
             echo "Applies [bmorcelli/Launcher](https://github.com/bmorcelli/Launcher) ${{ steps.check.outputs.base }}..${{ steps.check.outputs.head }}."
             echo
-            echo "Upstream commits:"
-            echo '```'
+            echo "Non-UI changes applied. Upstream commits in range:"
             cat /tmp/commits.txt
-            echo '```'
             echo
-            echo "Check the build, any CJK text and the CardUI-touched files before merging."
+            if [ -s /tmp/held.txt ]; then
+              echo "**Held UI-path changes (not applied):**"
+              sed 's/^/- `/; s/$/`/' /tmp/held.txt
+              echo
+              echo "From commits:"
+              cat /tmp/held-commits.txt
+            else
+              echo "No UI-path changes in this range."
+            fi
+            echo
+            echo "Check the build and any CJK text before merging."
           } > /tmp/body.md
           gh pr create --base main --head "sync/upstream-${{ steps.check.outputs.short }}" \
             --title "Sync with upstream Launcher ${{ steps.check.outputs.short }}" --body-file /tmp/body.md
