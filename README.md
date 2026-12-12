@@ -2,7 +2,7 @@
 
 # CardUI Launcher
 
-> CardUI is a new front end for **[bmorcelli/Launcher](https://github.com/bmorcelli/Launcher)** (MIT).
+> CardUI was created by **[INLEI12138](https://github.com/INLEI12138/Cardputer-ADV-CardUI)** as a new front end for **[bmorcelli/Launcher](https://github.com/bmorcelli/Launcher)** (MIT). This repo is a fork of INLEI12138's, with the text translated to English.
 > Every function behind the icons — SD install, OTA, WebUI, USB mass storage, partition manager, settings, app registry — is Launcher's original code. CardUI only replaces the boot screen, the main menu and the look of the list menus.
 
 <p align="center">
@@ -56,4 +56,4 @@ All CardUI code sits behind `#ifdef CARDUI`; building the stock `m5stack-cardput
 | `tools/cardui-preview/` | Desktop preview renderer using the same drawing code |
 
 ### Credits & license
-Built on [bmorcelli/Launcher](https://github.com/bmorcelli/Launcher) (commit `acf8920`), MIT License. The original copyright notice is kept in [LICENSE](LICENSE). The upstream documentation is in [README-Launcher.md](README-Launcher.md).
+CardUI by [INLEI12138/Cardputer-ADV-CardUI](https://github.com/INLEI12138/Cardputer-ADV-CardUI), which this repo forks. Built on [bmorcelli/Launcher](https://github.com/bmorcelli/Launcher) (commit `acf8920`), MIT License. The original copyright notice is kept in [LICENSE](LICENSE). The upstream documentation is in [README-Launcher.md](README-Launcher.md).
