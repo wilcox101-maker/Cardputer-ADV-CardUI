@@ -30,7 +30,7 @@
 | `` ` `` / Del | Back |
 
 ### Flashing
-`firmware/CardUI-Launcher-v2.4-cardputer.bin` is a merged full image. Flash it at **0x0** with a web flasher or M5Burner.
+`firmware/CardUI-Launcher-v2.4-cardputer.bin` is a merged full image. It was built before the Launcher 3.1.0 sync; build from source for the newer base. Flash it at **0x0** with a web flasher or M5Burner.
 If the screen stays dark, hold G0 while plugging in USB to enter download mode and flash again.
 
 ### Building
@@ -56,4 +56,4 @@ All CardUI code sits behind `#ifdef CARDUI`; building the stock `m5stack-cardput
 | `tools/cardui-preview/` | Desktop preview renderer using the same drawing code |
 
 ### Credits & license
-CardUI by [INLEI12138/Cardputer-ADV-CardUI](https://github.com/INLEI12138/Cardputer-ADV-CardUI), which this repo forks. Built on [bmorcelli/Launcher](https://github.com/bmorcelli/Launcher) (commit `acf8920`), MIT License. The original copyright notice is kept in [LICENSE](LICENSE). The upstream documentation is in [README-Launcher.md](README-Launcher.md).
+CardUI by [INLEI12138/Cardputer-ADV-CardUI](https://github.com/INLEI12138/Cardputer-ADV-CardUI), which this repo forks. Built on [bmorcelli/Launcher](https://github.com/bmorcelli/Launcher), MIT License; synced to Launcher 3.1.0 (`20f41f0`) and kept in step by a weekly sync, with each sync logged in [UPSTREAM-SYNC.md](UPSTREAM-SYNC.md). The original copyright notice is kept in [LICENSE](LICENSE). The upstream documentation is in [README-Launcher.md](README-Launcher.md).
