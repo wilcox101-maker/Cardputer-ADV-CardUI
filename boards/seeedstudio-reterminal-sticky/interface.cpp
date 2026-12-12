@@ -115,8 +115,8 @@ static uint8_t readTouchPoint(int16_t *x, int16_t *y) {
     // The sensor is mounted portrait (480x800). Map the raw point into the
     // portrait frame (rotation 3) first, then turn it into the other three
     // rotations with the same 90-degree steps GxEPD2 uses for the framebuffer.
-    // 触摸传感器按竖屏(480x800)安装：先算出竖屏(rotation 3)坐标，
-    // 再按屏幕库相同的 90 度旋转步骤推出其余三个方向。
+    // The touch sensor is mounted for portrait (480x800): first compute portrait (rotation 3) coordinates,
+    // then derive the other three orientations with the same 90-degree rotation steps as the display library.
     const uint16_t rawX = (uint16_t)raw.x;
     const uint16_t rawY = (uint16_t)raw.y > touchNativeHeight ? touchNativeHeight : (uint16_t)raw.y;
     const int16_t px = scaleTouchCoordinate(rawX, touchNativeWidth, TFT_HEIGHT - 1);
@@ -313,7 +313,7 @@ void InputHandler(void) {
 ** Function name: reboot()
 ** Description:   Power-cycles the microSD rail before the CPU resets, so the
 **                firmware being launched finds the card in its power-on state.
-**                重启 CPU 前先给 microSD 断电，让被启动的固件拿到一张刚上电的卡。
+**                Power off the microSD before restarting the CPU, so the launched firmware gets a freshly powered card.
 ***************************************************************************************/
 void reboot() {
     launcherGpioWrite(SDCARD_CS, HIGH);

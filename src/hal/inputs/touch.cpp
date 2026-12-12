@@ -61,7 +61,7 @@ static bool gt911ResetAndSync(const DeviceTouch &cfg, uint8_t i2c_addr) {
     if ((cfg.pin_rst < 0 && !cfg.reset_cb) || cfg.pin_irq < 0) return false;
 
     // Select the address during reset, then synchronize INT before the controller starts scanning.
-    // 在复位期间选择地址，再同步 INT，使控制器开始触摸扫描。
+    // Select the address during reset, then sync INT so the controller starts touch scanning.
     if (cfg.pin_rst >= 0) {
         gpio_hold_dis(static_cast<gpio_num_t>(cfg.pin_rst));
         launcherGpioOutput(cfg.pin_rst);
@@ -261,7 +261,7 @@ bool hal_touch_init(const DeviceTouch &cfg, uint8_t i2c_addr, bool xpt_shared_sp
         if (!gt911ResetAndSync(cfg, i2c_addr)) return false;
 
         // Preserve the synchronized state while SensorLib probes and reads the native resolution.
-        // 在 SensorLib 探测芯片并读取原生分辨率期间保持已同步状态。
+        // Stay synced while SensorLib probes the chip and reads its native resolution.
         touch.setPins(-1, -1);
         const bool ready = touch.begin(wireFor(cfg), i2c_addr);
         touch.setPins(cfg.reset_cb ? -1 : cfg.pin_rst, cfg.pin_irq);
