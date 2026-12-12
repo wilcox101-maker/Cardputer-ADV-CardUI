@@ -6,6 +6,7 @@ checksum.sha256
 build
 node_modules
 __pycache__
-docs
+docs/*
+!docs/bench.json
 managed_components
 sdkconfig.*
