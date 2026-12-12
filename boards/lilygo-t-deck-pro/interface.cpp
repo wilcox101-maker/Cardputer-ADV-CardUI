@@ -129,7 +129,7 @@ static DeviceTouch touchCfg() {
 }
 
 void _setup_gpio() {
-    // LORA、SD、EPD use the same SPI, in order to avoid mutual influence;
+    // LORA, SD, EPD use the same SPI, in order to avoid mutual influence;
     // before powering on, all CS signals should be pulled high and in an unselected state;
     launcherGpioOutput(BOARD_EPD_CS);
     launcherGpioWrite(BOARD_EPD_CS, HIGH);
