@@ -37,7 +37,7 @@ If the screen stays dark, hold G0 while plugging in USB to enter download mode a
 ```bash
 git clone https://github.com/wilcox101-maker/Cardputer-ADV-CardUI.git
 cd Cardputer-ADV-CardUI
-git submodule update --init lib/ArduinoJson lib/Arduino_GFX lib/SensorLib lib/XPowersLib lib/DisplayDrivers
+git submodule update --init lib/ArduinoJson lib/Arduino_GFX lib/SensorLib lib/XPowersLib lib/DisplayDrivers lib/ESP32_Button
 pio run -e m5stack-cardputer-cardui
 ```
 All CardUI code sits behind `#ifdef CARDUI`; building the stock `m5stack-cardputer` environment still gives you the original Launcher.
