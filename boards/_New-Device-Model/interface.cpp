@@ -20,10 +20,9 @@
 //     return cfg;
 // }
 
-// For HAS_2_BUTTONS with BUTTONS_IDF_COMPONENT=1 set (needs
-// lib_deps = https://github.com/bmorcelli/ESP32_Button): btn1 short click ->
-// Next, double click or hold -> Sel; btn2 short click -> Prev, double click
-// or hold -> Esc.
+// For HAS_2_BUTTONS with BUTTONS_IDF_COMPONENT=1 set
+// btn1 short click -> Next, double click or hold -> Sel;
+// btn2 short click -> Prev, double click or hold -> Esc.
 // #include "hal/device.h"
 // #include "hal/inputs/buttons.h"
 // call hal_buttons_init_2(DeviceButtons{BTN1, BTN2}, 600) from _setup_gpio()
@@ -46,7 +45,7 @@
 // every InputHandler() cycle.
 
 // For HAS_TOUCH with any TOUCH_CTRL_* set (XPT2046, GT911, CST8XX, FT6X36,
-// GT9895, HI8561, AXS5106L -- see src/hal/README.md for which chip each one
+// GT9895, HI8561, AXS5106L, GT1151 -- see src/hal/README.md for which chip each one
 // is):
 // #include "hal/device.h"
 // #include "hal/inputs/touch.h"

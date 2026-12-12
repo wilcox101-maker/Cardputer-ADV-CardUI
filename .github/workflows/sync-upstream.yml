@@ -1,0 +1,127 @@
+# Keeps this fork current with bmorcelli/Launcher for NON-UI changes.
+# The fork has no shared git history with upstream, so each run applies the
+# upstream diff since the commit recorded in .upstream-sync as a three-way patch,
+# then opens a pull request. UI paths (CardUI's territory, see UPSTREAM-SYNC.md)
+# are held: listed in the PR and the log, not applied. Upstream workflows stay out
+# (.github); upstream README changes go to README-Launcher.md. On a conflict it
+# opens an issue instead.
+name: Sync upstream Launcher
+
+on:
+  schedule:
+    - cron: "0 9 * * 1" # Mondays 09:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream https://github.com/bmorcelli/Launcher.git
+          git fetch --no-tags upstream main
+
+      - name: Check for new upstream commits
+        id: check
+        run: |
+          base=$(cat .upstream-sync)
+          head=$(git rev-parse upstream/main)
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+          echo "short=${head:0:7}" >> "$GITHUB_OUTPUT"
+          if [ "$base" = "$head" ]; then echo "new=false" >> "$GITHUB_OUTPUT"; else echo "new=true" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Skip if a sync PR is already open
+        if: steps.check.outputs.new == 'true'
+        id: open
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=$(gh pr list --head "sync/upstream-${{ steps.check.outputs.short }}" --state open --json number --jq length)
+          echo "exists=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Apply upstream changes
+        if: steps.check.outputs.new == 'true' && steps.open.outputs.exists == 'false'
+        id: apply
+        run: |
+          base=${{ steps.check.outputs.base }}
+          head=${{ steps.check.outputs.head }}
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "sync/upstream-${{ steps.check.outputs.short }}"
+          UI=(':(exclude)src/display.*' ':(exclude)src/main.cpp' ':(exclude)src/cardui*' ':(exclude)webUi' ':(exclude)assets' ':(exclude)support_files/BootImagePNGMaker.py' ':(exclude)support_files/*.TTF')
+          UIP=('src/display.*' 'src/main.cpp' 'src/cardui*' 'webUi' 'assets' 'support_files/BootImagePNGMaker.py' 'support_files/*.TTF')
+          git diff --binary "$base" "$head" -- . ':(exclude).github' ':(exclude)README.md' "${UI[@]}" > /tmp/up.patch
+          git diff --name-only "$base" "$head" -- "${UIP[@]}" > /tmp/held.txt
+          git log --format='- `%h` %s' "$base..$head" -- "${UIP[@]}" > /tmp/held-commits.txt
+          git diff "$base" "$head" -- README.md | sed 's#a/README.md#a/README-Launcher.md#; s#b/README.md#b/README-Launcher.md#' > /tmp/readme.patch
+          ok=true
+          [ -s /tmp/up.patch ] && { git apply -3 --index /tmp/up.patch || ok=false; }
+          [ -s /tmp/readme.patch ] && { git apply -3 --index /tmp/readme.patch || ok=false; }
+          if [ "$ok" != true ] || git diff --name-only --diff-filter=U | grep -q .; then
+            echo "conflict=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "$head" > .upstream-sync
+          git log --format='- `%h` %s' "$base..$head" > /tmp/commits.txt
+          {
+            echo
+            echo "## $(date -u +%F): ${base:0:7} → ${head:0:7}, automatic, non-UI only"
+            echo "Upstream commits:"
+            cat /tmp/commits.txt
+            if [ -s /tmp/held.txt ]; then
+              echo
+              echo "Held UI-path changes (not applied, review by hand):"
+              sed 's/^/- `/; s/$/`/' /tmp/held.txt
+            fi
+          } >> UPSTREAM-SYNC.md
+          git add .upstream-sync UPSTREAM-SYNC.md
+          git commit -m "Sync with upstream Launcher ${head:0:7}" -m "Applies bmorcelli/Launcher ${base:0:7}..${head:0:7}."
+          git push -u origin HEAD
+          echo "conflict=false" >> "$GITHUB_OUTPUT"
+
+      - name: Open pull request
+        if: steps.apply.outputs.conflict == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Applies [bmorcelli/Launcher](https://github.com/bmorcelli/Launcher) ${{ steps.check.outputs.base }}..${{ steps.check.outputs.head }}."
+            echo
+            echo "Non-UI changes applied. Upstream commits in range:"
+            cat /tmp/commits.txt
+            echo
+            if [ -s /tmp/held.txt ]; then
+              echo "**Held UI-path changes (not applied):**"
+              sed 's/^/- `/; s/$/`/' /tmp/held.txt
+              echo
+              echo "From commits:"
+              cat /tmp/held-commits.txt
+            else
+              echo "No UI-path changes in this range."
+            fi
+            echo
+            echo "Check the build and any CJK text before merging."
+          } > /tmp/body.md
+          gh pr create --base main --head "sync/upstream-${{ steps.check.outputs.short }}" \
+            --title "Sync with upstream Launcher ${{ steps.check.outputs.short }}" --body-file /tmp/body.md
+
+      - name: Report conflict
+        if: steps.apply.outputs.conflict == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --title "Upstream sync needs a manual merge (${{ steps.check.outputs.short }})" \
+            --body "Applying bmorcelli/Launcher ${{ steps.check.outputs.base }}..${{ steps.check.outputs.head }} hit a conflict. Merge it by hand and update .upstream-sync."
