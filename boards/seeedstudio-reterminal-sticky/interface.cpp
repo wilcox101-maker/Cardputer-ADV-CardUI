@@ -313,7 +313,6 @@ void InputHandler(void) {
 ** Function name: reboot()
 ** Description:   Power-cycles the microSD rail before the CPU resets, so the
 **                firmware being launched finds the card in its power-on state.
-**                Power off the microSD before restarting the CPU, so the launched firmware gets a freshly powered card.
 ***************************************************************************************/
 void reboot() {
     launcherGpioWrite(SDCARD_CS, HIGH);
