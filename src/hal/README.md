@@ -31,6 +31,8 @@ commented worked example of every module below, and
   `m5stack-cardputer` for reference implementations).
 - `power/pmic.*` — battery-charger IC.
 - `power/gauge.*` — fuel-gauge IC.
+- `power/m5_sd_rail.h` — microSD power-cycle for `reboot()` on M5Stack boards
+  that switch the card rail through the M5IOE1 (CoreP4X, ToughC5).
 - `bright/bright.*` — backlight PWM curve.
 
 ## Conventions
@@ -68,6 +70,10 @@ by the ESP-IDF `button` component instead of raw polling, gated by
   `_init` once from `_setup_gpio()`, the matching `_poll_N` every
   `InputHandler()` cycle. `count` must match which `_poll_N` you call.
   `cfg.pullup = false` for boards without internal/external pull-ups.
+- `hal_buttons_apply_6(prev, next, up, down, sel, esc)` — the press handling
+  of `hal_buttons_poll_6()` (200ms repeat gate, wake-up swallow, Esc wins)
+  for keys the board reads some other way, e.g. through an I2C IO expander
+  (see `boards/seeedstudio-meshpager-x2`).
 - `hal_buttons_init_2(cfg, long_press_ms = 600, btn2ActiveHigh = false)` / `hal_buttons_poll_2()` —
   the `HAS_2_BUTTONS` pair, needs `-DBUTTONS_IDF_COMPONENT=1`.
   btn1: short click → Next, double-click/hold → Sel. btn2: short click →
@@ -103,12 +109,13 @@ Touchscreen drivers selected by one `TOUCH_CTRL_*` build flag:
 | Macro | Chip / family | Bus | Notes |
 |---|---|---|---|
 | `TOUCH_CTRL_XPT2046` | XPT2046 (resistive) | SPI, via `CYD28_TouchscreenR` | Pins are separate `CYD28_TouchR_*` macros in `platformio.ini`, not `DeviceTouch` fields. Needs `-DHAS_RESISTIVE_TOUCH=1` for the calibration screen. |
-| `TOUCH_CTRL_GT911` | GT911 | I2C | Reports its own resolution. |
+| `TOUCH_CTRL_GT911` | GT911 | I2C | Reports its own resolution. If a unit's config does not match the panel (e.g. 480x272 on an 800x480 panel), copy `hal_touch_get_resolution()` into `DeviceTouch.raw_width`/`raw_height` after init to scale it (see `CYD_GT911_INT_NC` in `boards/CYD-2432S028`). |
 | `TOUCH_CTRL_CST8XX` | CST816/CST820/CST92xx family | I2C | Auto-detects across the CST8xx family. |
 | `TOUCH_CTRL_FT6X36` | FT6206/FT6236/FT6336(U)/FT3267/FT5336/FT3068 family | I2C | One driver covers the whole family — there's no separate "FT6336" driver. Polling mode (`interruptPolling()`), not IRQ-driven. |
 | `TOUCH_CTRL_GT9895` | GT9895 | I2C | Digitizer grid is larger than the panel and the chip doesn't report native resolution over I2C — the board must supply it via `DeviceTouch.raw_width`/`raw_height` (a fixed vendor/panel constant, e.g. 1060x2400). |
 | `TOUCH_CTRL_HI8561` | HI8561 | I2C | Already reports in panel coordinates, no scaling needed. |
 | `TOUCH_CTRL_AXS5106L` | AXS5106L | I2C (fixed 0x63) | Self-contained driver in `touch.cpp` (SensorLib has none). Reports raw panel-native (portrait) coordinates, so the host-side `SwapXY`/`MirrorX`/`MirrorY` path applies, same as `TOUCH_CTRL_FT6X36`. INT is only a hint — the driver still polls at ~60Hz because some modules leave it high. Boards sharing the touch RST line with the LCD must leave `DeviceTouch.pin_rst` at -1 and init touch from `_post_setup_gpio()`. |
+| `TOUCH_CTRL_SPD2010` | SPD2010 (touch half of the display controller) | I2C (fixed 0x53) | Self-contained driver in `touch.cpp` (from Espressif's `esp_lcd_touch_spd2010`): each poll walks the chip's status state machine (BIOS → CPU → point mode) and reads/acks the report. Reports only arrive while the finger moves, so a held finger keeps its last point until a lift report or 150ms of silence. Raw panel-native coordinates, host-side `SwapXY`/`MirrorX`/`MirrorY` path. See `boards/seeedstudio-watcher-w1a`. |
 | `TOUCH_CTRL_GT1151` | GT1151 | I2C (0x14, falls back to 0x5D) | Self-contained driver in `touch.cpp`: same point registers as GT911, but SensorLib's GT911 probe rejects its product ID ("1158"). Reports raw panel-native coordinates, so the host-side `SwapXY`/`MirrorX`/`MirrorY` path applies, same as `TOUCH_CTRL_FT6X36`. Polled, no IRQ needed. |
 
 API:
@@ -127,9 +134,30 @@ API:
   hardware.
 - `hal_touch_apply(t, wakeUp = true)` — wakes the screen (swallowing this
   press as the wake-up tap, same convention as every other input source)
-  and publishes the point to `touchPoint`/`touchHeatMap()`. Returns `false`
-  if `InputHandler()` should return immediately instead of processing the
-  point further.
+  and runs `touchHeatMap()`: a touch on the footer (`y >= tftHeight`)
+  becomes only Prev/Sel/Next, anything else is published to `touchPoint`
+  (the top-right `[ESC]` corner also raises Esc). Returns `false` if
+  `InputHandler()` should return immediately instead of processing the
+  point further. Large panels can raise `TOUCH_FOOTER_HEIGHT` (footer) and
+  `TOUCH_ROW_SPACING` (list row gap) for finger-sized targets.
+- `hal_touch_gesture(down, x, y)` (`touch_gesture.h`, built only with
+  `LAUNCHER_ROUND_DISPLAY` + `HAS_TOUCH`) — use it *instead of*
+  `hal_touch_apply()` on round panels, fed with the raw state every poll
+  (`hal_touch_read()`'s result and point, or any other driver's). A tap is
+  published on release, a swipe left/up becomes `NextPress` and right/down
+  `PrevPress` (one step per ~2 rows of travel), a swipe right that starts at
+  the left edge is `EscPress`, and holding still ~450 ms publishes the tap
+  early (and keeps it asserted while `LongPress` is set, for SD's
+  long-press-on-folder). Wake-up is handled inside. Sliders (brightness,
+  partition range) hold a `TouchDragScope` so the finger itself is published
+  every poll instead of swipe steps. See
+  `boards/seeedstudio-watcher-w1a` and `boards/m5stack-stopwatch`.
+- `hal_touch_tap_or_drag(down, x, y)` (`touch_gesture.h`, any `HAS_TOUCH`
+  board) — for rectangular panels whose driver reports the finger every
+  poll: one `hal_touch_apply()` per tap, repeated only while `LongPress` is
+  set, plus the live finger position while a slider holds a
+  `TouchDragScope`. Wake-up is handled inside. See `boards/m5stack-corep4x`
+  and `boards/m5stack-toughc5`.
 - `hal_touch_read_raw(out)` / `hal_touch_get_resolution(width, height)` — a
   raw escape hatch for `TOUCH_CTRL_GT911`/`_CST8XX`/`_FT6X36`/`_GT9895`/
   `_HI8561`/`_AXS5106L`/`_GT1151`: returns the point exactly as the driver reports it (no

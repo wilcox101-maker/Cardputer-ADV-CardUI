@@ -1,4 +1,5 @@
 #include "cardkb2.h"
+#include "hal/inputs/touch_gesture.h"
 #include "idf/idf_wifi.h"
 #include "idf/launcher_platform.h"
 #include "powerSave.h"
@@ -221,28 +222,14 @@ void InputHandler(void) {
     }
     tab5KbPoll();
 
-    static long tm = launcherMillis();
-    if (launcherMillis() - tm > 200 || LongPress) {
-        M5.update();
-        auto t = M5.Touch.getDetail();
-        if (t.isPressed() || t.isHolding()) {
-            // launcherConsolePrintf("x1=%d, y1=%d, ", t.x, t.y);
-            tm = launcherMillis();
-            if (!wakeUpScreen()) AnyKeyPress = true;
-            else return;
-            // launcherConsolePrintf("x2=%d, y2=%d, rot=%d\n", t.x, t.y, rotation);
-
-            // Touch point global variable
-            touchPoint.x = t.x;
-            touchPoint.y = t.y;
-            touchPoint.pressed = true;
-            touchHeatMap(touchPoint);
-        } else touchPoint.pressed = false;
-    }
+    M5.update();
+    const auto &t = M5.Touch.getDetail();
+    hal_touch_tap_or_drag(t.isPressed(), t.x, t.y);
 }
 
 void powerOff() { M5.Power.powerOff(); }
 
+#ifdef BOOT_LOGIC_ON_NVS // otherwise the default reboot() (ESP.restart) is used
 /*********************************************************************
 ** Function: reboot
 ** location: mykeyboard.cpp
@@ -358,3 +345,4 @@ void reboot() {
         launcherDelayMs(100);
     }
 }
+#endif

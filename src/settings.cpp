@@ -3,6 +3,7 @@
 #include "cardui.h"
 #include "display.h"
 #include "esp_mac.h"
+#include "hal/inputs/touch_gesture.h"
 #include "idf/idf_wifi.h"
 #include "idf/launcher_platform.h"
 #include "mykeyboard.h"
@@ -220,6 +221,12 @@ int applySettingsFromRoot(JsonObject setting) {
         log_i("applySettingsFromRoot: missing noDotFiles");
     }
 
+    if (setting["shrinkToFit"].is<bool>()) ShrinkToFit = setting["shrinkToFit"].as<bool>();
+    else {
+        count++;
+        log_i("applySettingsFromRoot: missing shrinkToFit");
+    }
+
     if (setting["autoBackup"].is<bool>()) autoBackup = setting["autoBackup"].as<bool>();
     else log_i("applySettingsFromRoot: missing autoBackup");
 
@@ -360,6 +367,7 @@ void populateSettingsFromGlobals(JsonObject setting) {
     setting["DDLB"] = DDLB;
     setting["LauncherKeyLvl"] = LauncherKeyLvl;
     setting["noDotFiles"] = noDotFiles;
+    setting["shrinkToFit"] = ShrinkToFit;
     setting["autoBackup"] = autoBackup;
     setting["askSpiffs"] = askSpiffs;
     setting["bright"] = bright;
@@ -654,29 +662,34 @@ void settings_menu() {
                                    [=]() {
                  chargeMode();
                  returnToMenu = true;
-             }                                                                          },
+             }                                                                                           },
 #endif
 #if !defined(E_PAPER_DISPLAY)
             {"UI Color",
                                    [=]() {
                  setUiColor();
                  saveConfigs();
-             }                                                                          },
+             }                                                                                           },
 #endif
 #if !defined(LYLYGO_TDECK_PRO)
             {"Orientation",
                                    [=]() {
                  gsetRotation(true);
                  saveConfigs();
-             }                                                                          },
+             }                                                                                           },
 #endif
             {"[" + String(bright) + "] Brightness",
                                    [=]() {
                  setBrightnessMenu();
                  saveConfigs();
-             }                                                                          },
-            {"[" + String(dimmerSet) + "] Dim time", [=]() {
+             }                                                                                           },
+            {"[" + String(dimmerSet) + "] Dim time",
+                                   [=]() {
                  setdimmerSet();
+                 saveConfigs();
+             }                                                                                           },
+            {ShrinkToFit ? "[x] Shrink to fit" : "[ ] Shrink to fit", [=]() {
+                 ShrinkToFit = !ShrinkToFit;
                  saveConfigs();
              }},
         };
@@ -698,12 +711,10 @@ void settings_menu() {
                                askSpiffs = !askSpiffs;
                                saveConfigs();
                            }});
-        options.push_back(
-            {autoConnect ? "[x] Auto connect to known Wifi" : "[ ] Auto connect to known Wifi", [=]() {
-                 autoConnect = !autoConnect;
-                 saveConfigs();
-             }}
-        );
+        options.push_back({autoConnect ? "[x] Auto connect to Wifi" : "[ ] Auto connect to Wifi", [=]() {
+                               autoConnect = !autoConnect;
+                               saveConfigs();
+                           }});
         options.push_back({bootToApp ? "[ ] Boot to Launcher" : "[x] Boot to Launcher", [=]() {
                                bootToApp = !bootToApp;
                                saveConfigs();
@@ -759,10 +770,17 @@ void settings_menu() {
         // Only worth offering when the co-processor was latched off: clearing the
         // guard re-arms the bring-up, which only runs at boot, so reboot with it.
         if (!hostedWifiAvailable) {
+#if defined(M5STACK_COREP4X)
+            options.push_back({"Reset C6 guard", []() {
+                                   launcherWifiHostedResetGuard();
+                                   displayMsg("C6 retry enabled");
+                               }});
+#else
             options.push_back({"Retry WiFi Module", [=]() {
                                    launcherWifiHostedResetGuard();
                                    releaseHeapObjectsAndReboot();
                                }});
+#endif
         }
         options.push_back({"Reset Configs/Wifi", factoryReset});
         options.push_back({"Restart", [=]() { return (void)releaseHeapObjectsAndReboot(); }});
@@ -862,14 +880,14 @@ int gsetRotation(bool set) {
         // See the same block in main.cpp: the panel size is runtime state now.
         if (rotation & 0b1) {
 #if defined(HAS_TOUCH) && !defined(HAS_TOUCH_NO_BORDER)
-            tftHeight = displayConfig.width - (_fm * LH + 4);
+            tftHeight = displayConfig.width - TOUCH_FOOTER_HEIGHT;
 #else
             tftHeight = displayConfig.width;
 #endif
             tftWidth = displayConfig.height;
         } else {
 #if defined(HAS_TOUCH) && !defined(HAS_TOUCH_NO_BORDER)
-            tftHeight = displayConfig.height - (_fm * LH + 4);
+            tftHeight = displayConfig.height - TOUCH_FOOTER_HEIGHT;
 #else
             tftHeight = displayConfig.height;
 #endif
@@ -911,9 +929,18 @@ void setBrightnessMenu() {
 
     bool redraw = true;
     bool first_draw = true;
+#if defined(HAS_TOUCH)
+    TouchDragScope drag; // the finger moves the knob; Apply / outside the box are taps
+#endif
+#if defined(LAUNCHER_ROUND_DISPLAY) && defined(HAS_TOUCH)
+    uint32_t lastSlide = 0;
+#endif
     while (1) {
         if (redraw) {
             if (first_draw) {
+                tft->fillScreen(BGCOLOR);
+                drawTouchEsc();
+                TouchFooter();
                 tft->fillRoundRect(boxX, boxY, contentWidth, contentHeight, 5, BGCOLOR);
                 tft->drawRoundRect(boxX, boxY, contentWidth, contentHeight, 5, FGCOLOR);
                 first_draw = false;
@@ -925,10 +952,8 @@ void setBrightnessMenu() {
             );
 
             int indicatorX = trackX + (trackW * val) / 100;
-            tft->fillRect(trackX, trackY - 3, trackW, 3, BGCOLOR);
-            tft->fillRect(trackX, trackY + sliderH, trackW, 3, BGCOLOR);
-            tft->fillRect(trackX - radius - 2, trackY - 4, radius * 2, sliderH + 8, BGCOLOR);
-            tft->fillRect(trackX + trackW - radius + 2, trackY - 4, radius * 2, sliderH + 8, BGCOLOR);
+            // Erase the entire knob, including the last pixel at 100%.
+            tft->fillRect(trackX - radius - 2, trackY - 3, trackW + 2 * radius + 5, sliderH + 6, BGCOLOR);
             tft->drawRoundRect(trackX, trackY, trackW, sliderH, radius, ALCOLOR);
             int fillW = indicatorX - trackX;
 
@@ -938,8 +963,21 @@ void setBrightnessMenu() {
             tft->fillCircle(indicatorX, trackY + sliderH / 2, radius + 2, FGCOLOR);
 
             tft->setTextSize(_fp);
+#if defined(LAUNCHER_ROUND_DISPLAY) && defined(HAS_TOUCH)
+            tft->fillRoundRect(
+                boxX + contentWidth / 2 - 4 * LW * _fp,
+                trackY + sliderH + spacing - 2,
+                8 * LW * _fp,
+                hintHeight + 4,
+                (hintHeight + 4) / 2,
+                ALCOLOR
+            );
+            tft->setTextColor(BGCOLOR, ALCOLOR);
+            tft->drawCentreString("Apply", boxX + contentWidth / 2, trackY + sliderH + spacing, 1);
+#else
             tft->setTextColor(FGCOLOR, BGCOLOR);
             tft->drawCentreString("Sel to apply", boxX + contentWidth / 2, trackY + sliderH + spacing, 1);
+#endif
 
             setBrightness(val, false);
             tft->display();
@@ -952,7 +990,11 @@ void setBrightnessMenu() {
             const int touchY = touchPoint.y;
             touchPoint.Clear();
 
-            const int touchPadding = 10;
+#if defined(LAUNCHER_ROUND_DISPLAY)
+            const int touchPadding = 10; // the Apply pill sits just below the track
+#else
+            const int touchPadding = lineHeight + spacing; // the title and hint rows count as track
+#endif
             if (touchX >= boxX && touchX <= boxX + contentWidth && touchY >= trackY - touchPadding &&
                 touchY <= trackY + sliderH + touchPadding) {
                 int clampedX = touchX;
@@ -961,11 +1003,19 @@ void setBrightnessMenu() {
                 int newVal = ((clampedX - trackX) * 100 + trackW / 2) / trackW;
                 newVal = (newVal / 5) * 5;
                 if (newVal > 100) newVal = 100;
-                if (newVal < 0) newVal = 0;
+                if (newVal < 5) newVal = 5; // 0% would leave a black screen
                 if (newVal != val) {
                     val = newVal;
                     redraw = true;
                 }
+#if defined(LAUNCHER_ROUND_DISPLAY) && defined(HAS_TOUCH)
+                lastSlide = launcherMillis();
+            } else if (launcherMillis() - lastSlide > 300) { // not a drag that slipped off the track
+                const bool inBox = touchX >= boxX && touchX <= boxX + contentWidth && touchY >= boxY &&
+                                   touchY <= boxY + contentHeight;
+                if (inBox && touchY > trackY + sliderH + touchPadding) SelPress = true;
+                else if (!inBox) EscPress = true;
+#endif
             }
         }
 #endif
@@ -977,7 +1027,7 @@ void setBrightnessMenu() {
         }
         if (check(PrevPress)) {
             val -= 5;
-            if (val < 0) val = 0;
+            if (val < 5) val = 5;
             redraw = true;
         }
         if (check(SelPress)) {
@@ -1062,7 +1112,7 @@ void setUiColor() {
 **  set dimmerSet time
 **********************************************************************/
 void setdimmerSet() {
-    int time = 20;
+    int time = dimmerSet;
     options = {
         {"10s",     [&]() { time = 10; }, _CLR_(dimmerSet, 10)},
         {"15s",     [&]() { time = 15; }, _CLR_(dimmerSet, 15)},
@@ -1106,7 +1156,15 @@ void chargeMode() {
     vTaskDelay(pdTICKS_TO_MS(500));
     tft->fillScreen(BGCOLOR);
     unsigned long tmp = 0;
+    drawTouchEsc();
+    tft->setTextColor(FGCOLOR, BGCOLOR);
+    tft->setTextSize(_fp);
+    tft->drawCentreString("SEL to exit", tftWidth / 2, tftHeight - LH * _fp * 3, 1);
+    TouchFooter();
+    tft->display();
     while (!check(SelPress)) {
+        if (check(EscPress)) break;
+        launcherDelayMs(10);
         if (launcherMillis() - tmp > 5000) {
             displayRedStripe(
                 String(getBattery()) + (isCharging() ? " % CHG" : " %"),
@@ -1148,6 +1206,7 @@ bool saveIntoNVS() {
     ok &= lnvs::setInt(h, "LauncherOnKey", LauncherOnKey);
     ok &= lnvs::setBool(h, "LauncherKeyLvl", LauncherKeyLvl);
     ok &= lnvs::setBool(h, "noDotFiles", noDotFiles);
+    ok &= lnvs::setBool(h, "stf", ShrinkToFit);
     ok &= lnvs::setBool(h, "autoBackup", autoBackup);
     ok &= lnvs::setBool(h, "askSpiffs", askSpiffs);
     ok &= lnvs::setInt(h, "rotation", rotation);
@@ -1235,6 +1294,7 @@ void defaultValues() {
     LauncherOnKey = -1;
     LauncherKeyLvl = false;
     noDotFiles = true;
+    ShrinkToFit = true;
     askSpiffs = true;
     autoBackup = true;
 #if defined(E_PAPER_DISPLAY)
@@ -1282,6 +1342,7 @@ bool getFromNVS() {
     lnvs::getInt(h, "LauncherOnKey", LauncherOnKey);
     lnvs::getBool(h, "LauncherKeyLvl", LauncherKeyLvl);
     lnvs::getBool(h, "noDotFiles", noDotFiles);
+    lnvs::getBool(h, "stf", ShrinkToFit);
     lnvs::getBool(h, "autoBackup", autoBackup);
     lnvs::getBool(h, "askSpiffs", askSpiffs);
     lnvs::getInt(h, "rotation", rotation);

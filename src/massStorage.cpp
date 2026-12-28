@@ -24,6 +24,9 @@
 #include "hal/usb_wrap_ll.h"
 #include "soc/rtc_cntl_reg.h"
 #include "soc/usb_wrap_struct.h"
+#if CONFIG_IDF_TARGET_ESP32S3
+#include "hal/usb_serial_jtag_ll.h"
+#endif
 #endif
 
 bool MassStorage::shouldStop = false;
@@ -172,6 +175,17 @@ void restoreUsbSerial() {
     usb_serial_jtag_ll_phy_set_defaults();
     LP_SYS.usb_ctrl.sw_hw_usb_phy_sel = 1;
     LP_SYS.usb_ctrl.sw_usb_phy_sel = 0; // USB_SERIAL_JTAG -> FSLS PHY0 (Tab5 USB-C)
+    usb_serial_jtag_ll_phy_enable_pad(true);
+    vTaskDelay(pdMS_TO_TICKS(50));
+#elif CONFIG_IDF_TARGET_ESP32S3
+    // usb_new_phy() muxed the internal PHY over to USB_WRAP and usb_del_phy() leaves it
+    // there, so USB_SERIAL_JTAG (the console) stayed cut off until a reset. Start it from a
+    // clean state and mux the PHY back to it; the host then sees the console attach again.
+    PERIPH_RCC_ATOMIC() {
+        usb_serial_jtag_ll_enable_bus_clock(true);
+        usb_serial_jtag_ll_reset_register();
+    }
+    usb_serial_jtag_ll_phy_enable_external(false); // internal PHY -> USB_SERIAL_JTAG
     usb_serial_jtag_ll_phy_enable_pad(true);
     vTaskDelay(pdMS_TO_TICKS(50));
 #endif
@@ -489,11 +503,18 @@ void MassStorage::beginUsb() {
 }
 
 void MassStorage::displayMessage(String message) {
+#if defined(LAUNCHER_ROUND_DISPLAY)
+    tft->fillScreen(BGCOLOR);
+    drawScreenFrame(ALCOLOR);
+    roundCentreLine("-= USB MSC =-", tftHeight / 6, _fm, ALCOLOR, BGCOLOR);
+    setTftDisplay(10, tftHeight / 4, ALCOLOR, _fp, BGCOLOR);
+#else
     tft->drawRoundRect(5, 5, tftWidth - 10, tftHeight - 10, 5, ALCOLOR);
     tft->fillRoundRect(6, 6, tftWidth - 12, tftHeight - 12, 5, BGCOLOR);
     setTftDisplay(7, 7, ALCOLOR, _fp, BGCOLOR);
     tft->drawCentreString("-= USB MSC =-", tftWidth / 2, 0, 8);
     tft->setCursor(10, 20);
+#endif
     tftprint(message, 10, 5);
 }
 
@@ -645,8 +666,11 @@ bool usbStartStopCallback(uint8_t power_condition, bool start, bool load_eject) 
 void drawUSBStickIcon(bool plugged) {
     MassStorage::displayMessage("");
 
+    // The icon is drawn for a 240x135 landscape screen. An odd rotation is landscape on most
+    // panels but portrait on those that are landscape natively (800x480 e-paper, for one),
+    // where scaling by the height made the icon wider than the screen.
     float scale;
-    if (rotation & 0b01) scale = float((float)tftHeight / (float)135);
+    if ((rotation & 0b01) && tftWidth >= tftHeight) scale = float((float)tftHeight / (float)135);
     else scale = float((float)tftWidth / (float)240);
 
     int iconW = scale * 120;
